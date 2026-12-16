@@ -139,17 +139,22 @@ class CostGuard:  # @stable
         guard.
         """
         meta = getattr(response, "usage_metadata", None)
-        if isinstance(meta, dict):
-            return (
-                int(meta.get("input_tokens", 0)),
-                int(meta.get("output_tokens", 0)),
-            )
+        if not isinstance(meta, dict):
+            meta = {}
         response_meta = getattr(response, "response_metadata", None)
-        if isinstance(response_meta, dict):
-            usage = response_meta.get("token_usage") or {}
-            if isinstance(usage, dict):
-                return (
-                    int(usage.get("prompt_tokens", 0)),
-                    int(usage.get("completion_tokens", 0)),
-                )
-        return 0, 0
+        legacy = (
+            response_meta.get("token_usage")
+            if isinstance(response_meta, dict)
+            else None
+        )
+
+        def count(key: str, legacy_key: str) -> int:
+            value = meta.get(key)
+            if value is None and isinstance(legacy, dict):
+                value = legacy.get(legacy_key)
+            return 0 if value is None else int(value)
+
+        return (
+            count("input_tokens", "prompt_tokens"),
+            count("output_tokens", "completion_tokens"),
+        )

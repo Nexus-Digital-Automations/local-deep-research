@@ -167,6 +167,32 @@ def test_falls_back_to_response_metadata_token_usage():
     assert guard.cumulative_usd == pytest.approx(0.4)
 
 
+@pytest.mark.parametrize(
+    ("modern", "legacy", "expected"),
+    [
+        ({"input_tokens": None, "output_tokens": 50}, {}, 0.2),
+        ({"input_tokens": 100}, {"completion_tokens": 50}, 0.4),
+        ({"output_tokens": None}, {"completion_tokens": 50}, 0.2),
+        ({"input_tokens": 0}, {"prompt_tokens": 100}, 0.0),
+        ({}, {"prompt_tokens": None, "completion_tokens": 50}, 0.2),
+    ],
+)
+def test_partial_metadata_preserves_available_counts(modern, legacy, expected):
+    class Response:
+        content = "ok"
+        usage_metadata = modern
+        response_metadata = {"token_usage": legacy}
+
+    guard = CostGuard(
+        cap_usd=10.0,
+        prompt_per_1k_usd=2.0,
+        completion_per_1k_usd=4.0,
+    )
+    response = Response()
+    assert guard.invoke(_StubModel([response]), "p") is response
+    assert guard.cumulative_usd == pytest.approx(expected)
+
+
 def test_rejects_non_positive_cap():
     with pytest.raises(ValueError):
         CostGuard(cap_usd=0.0)
