@@ -161,7 +161,13 @@ def synthesize_strict(  # @stable
 
     for attempt in range(retry_attempts + 1):
         if structured is not None:
-            payload = _invoke_structured(structured, prompt, query=query)
+            try:
+                payload = _invoke_structured(structured, prompt, query=query)
+            except NotImplementedError:
+                # Some providers defer capability checks until invocation.
+                # Only use the prompt path within the existing retry budget.
+                structured = None
+                payload = None
         else:
             raw = _invoke(model, prompt, query=query)
             payload = _extract_json(raw)
@@ -264,13 +270,16 @@ def _invoke_structured(runnable: Any, prompt: str, *, query: str) -> Any:
 
     A successful call returns a Pydantic model instance which we
     coerce to a dict via ``model_dump`` (matches the shape
-    :func:`_validate_payload` expects). On any exception (provider
+    :func:`_validate_payload` expects). Propagate NotImplementedError
+    so a remaining attempt can use plain JSON. On other errors (provider
     rejected schema; LLM produced invalid output the runtime can't
     coerce; transient network blip) → return None so the validator
     surfaces a structured error instead of leaking the exception.
     """
     try:
         result = runnable.invoke(prompt)
+    except NotImplementedError:
+        raise
     except Exception:
         logger.exception(
             "strict_source_structured_invoke_failed query_chars={}",

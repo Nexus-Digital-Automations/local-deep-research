@@ -274,7 +274,37 @@ def test_falls_back_to_prompt_path_when_structured_binder_raises():
     assert result.claims[0].text == "ok"
 
 
-def test_falls_back_to_prompt_path_when_structured_invoke_raises():
+def test_unsupported_structured_invoke_uses_remaining_attempt_for_prompt():
+    class LazyModel(_StubModel):
+        structured_calls = 0
+
+        def with_structured_output(self, _schema):
+            class Runnable:
+                def invoke(_, _prompt):
+                    self.structured_calls += 1
+                    raise NotImplementedError("unsupported provider")
+
+            return Runnable()
+
+    good = (
+        '{"claims": [{"text": "ok", "source_ids": [1], '
+        '"confidence": 0.8}], "insufficient_evidence": false}'
+    )
+    model = LazyModel([good])
+    result = synthesize_strict(model, "Q", chunks=_FIXTURE_CHUNKS)
+    assert model.structured_calls == model.invoke_count == 1
+    assert result.claims[0].text == "ok"
+
+    model = LazyModel([good])
+    result = synthesize_strict(
+        model, "Q", chunks=_FIXTURE_CHUNKS, retry_attempts=0
+    )
+    assert result.validation_errors
+    assert model.structured_calls == 1
+    assert model.invoke_count == 0
+
+
+def test_structured_runtime_error_returns_validation_errors():
     """Binder works, but the runnable raises on invoke. Caller must
     not see the exception — the validator surfaces a structured
     error after retry-once."""
